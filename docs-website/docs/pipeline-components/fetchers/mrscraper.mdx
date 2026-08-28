@@ -1,0 +1,114 @@
+---
+title: "MrScraper"
+id: mrscraper
+slug: "/mrscraper"
+description: "Use MrScraper components to discover URLs, search the web, extract structured data, manage results, and run reusable scrapers in Haystack pipelines and Agents."
+---
+
+# MrScraper
+
+Use MrScraper to discover URLs, search Google, extract data from web pages, fetch rendered HTML, manage scraper results, and create or run reusable scrapers. The integration provides 15 independent Haystack components and a toolset for Agents.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Most common position in a pipeline** | As a web discovery or extraction step, or as a scraper-management step |
+| **Mandatory init variables** | `api_key`: A MrScraper API token. By default, it is read from the `MRSCRAPER_API_TOKEN` environment variable. |
+| **Output variables** | `result`: The unmodified upstream JSON value or exact HTML/plain-text response |
+| **API reference** | [MrScraper](/reference/integrations-mrscraper) |
+| **GitHub link** | https://github.com/deepset-ai/haystack-core-integrations/tree/main/integrations/mrscraper |
+| **Package name** | `mrscraper-haystack` |
+
+</div>
+
+## Overview
+
+The MrScraper integration exposes each API operation as a separate pipeline-serializable component:
+
+- **Account:** `MrScraperGetAccountInfo`
+- **Discovery:** `MrScraperCrawlWebsiteUrls`, `MrScraperSearchGoogleSerp`
+- **Extraction:** `MrScraperExtractPageByPrompt`, `MrScraperExtractListings`, `MrScraperExtractStructuredData`, `MrScraperFetchRenderedHtml`
+- **Results:** `MrScraperGetResults`, `MrScraperGetLatestResults`, `MrScraperGetResultDetail`
+- **Scraper creation:** `MrScraperCreatePromptScraper`, `MrScraperCreateListingScraper`, `MrScraperCreateWebsiteCrawlScraper`
+- **Scraper runs:** `MrScraperRunExistingScraper`, `MrScraperRunExistingScraperBatch`
+
+All components provide synchronous `run()` and asynchronous `run_async()` methods. They return one `result` output without converting the response into a Haystack `Document`: JSON objects, arrays, and scalars remain native Python values, while HTML and plain-text responses remain strings.
+
+### Authorization
+
+MrScraper components use the `MRSCRAPER_API_TOKEN` environment variable by default:
+
+```shell
+export MRSCRAPER_API_TOKEN="your-token"
+```
+
+You can also provide a Haystack [`Secret`](../../concepts/secret-management.mdx) when initializing a component. Use `Secret.from_env_var(...)` for components, pipelines, and toolsets that must be serialized. Token-based secrets created with `Secret.from_token(...)` are intentionally not serializable.
+
+### Installation
+
+Install the MrScraper integration with:
+
+```shell
+pip install mrscraper-haystack
+```
+
+## Usage
+
+### On its own
+
+The following example immediately extracts structured information from a page using a prompt and an expected output shape:
+
+```python
+from haystack_integrations.components.mrscraper import MrScraperExtractPageByPrompt
+
+extractor = MrScraperExtractPageByPrompt()
+response = extractor.run(
+    url="https://example.com/product/1",
+    prompt="Extract the product name and price",
+    output_schema={"name": "string", "price": "number"},
+)
+
+print(response["result"])
+```
+
+### In a pipeline
+
+Each operation can be added to a Haystack pipeline independently. This example runs a Google search and preserves the decoded JSON response under `result`:
+
+```python
+from haystack import Pipeline
+from haystack_integrations.components.mrscraper import MrScraperSearchGoogleSerp
+
+pipeline = Pipeline()
+pipeline.add_component("search", MrScraperSearchGoogleSerp())
+
+result = pipeline.run(
+    data={"search": {"query": "Haystack agents", "format": "json"}},
+)
+print(result["search"]["result"])
+```
+
+### With an Agent
+
+`MrScraperToolset` exposes all 15 operations as independently named tools. You can optionally select one or more groups to give an Agent a smaller tool surface.
+
+```python
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack_integrations.tools.mrscraper import MrScraperToolset
+
+tools = MrScraperToolset(groups=["discovery", "extraction"])
+agent = Agent(
+    chat_generator=OpenAIChatGenerator(model="gpt-5-mini"),
+    tools=tools,
+)
+```
+
+Available groups are `account`, `discovery`, `extraction`, `results`, `scraper_creation`, and `scraper_runs`. At the Agent tool boundary, JSON values are serialized to compact deterministic strings; HTML and plain-text strings pass through unchanged. Pipeline outputs remain native values.
+
+:::warning
+
+Crawl, rendered-page, listing, and batch operations can take substantial time and consume MrScraper credits. Start with conservative limits. Only scrape content you are authorized to access, and review the target site's terms and applicable laws.
+
+:::
